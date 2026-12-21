@@ -1,6 +1,6 @@
 # Third-party notices
 
-`DICOM Anonymizer & Sorter` (this repository) is licensed under the MIT
+`Nemo Dicom` (this repository) is licensed under the MIT
 License (see `LICENSE`). It depends on, and the released `.exe`/`.AppImage`
 binaries bundle, the third-party components listed below. Each remains under
 its own license; this file exists to satisfy their attribution requirements.
