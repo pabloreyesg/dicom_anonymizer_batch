@@ -1079,6 +1079,20 @@ def _resolved_input_root(extract_dir):
     return extract_dir
 
 
+def _dicomsorter_exe():
+    """
+    En la app compilada (AppImage, .app de macOS) dicomsorter viaja como binario
+    hermano del ejecutable principal; si no está ahí, se usa el del PATH.
+    """
+    if getattr(sys, "frozen", False):
+        here = os.path.dirname(sys.executable)
+        for name in ("dicomsorter", "dicomsorter.exe"):
+            cand = os.path.join(here, name)
+            if os.path.isfile(cand):
+                return cand
+    return "dicomsorter"
+
+
 def run_dicomsorter(input_dir, output_dir, n_files):
     """
     Ejecuta dicomsorter. Timeout escalado al número de archivos (min 5 min).
@@ -1088,7 +1102,7 @@ def run_dicomsorter(input_dir, output_dir, n_files):
     logging.info("Ejecutando dicomsorter (timeout %ds): %s → %s", timeout, input_dir, output_dir)
     try:
         result = subprocess.run(
-            ["dicomsorter", input_dir, output_dir],
+            [_dicomsorter_exe(), input_dir, output_dir],
             capture_output=True, text=True, timeout=timeout,
         )
         logging.debug("dicomsorter stdout: %s", result.stdout)
