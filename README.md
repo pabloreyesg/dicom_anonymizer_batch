@@ -263,6 +263,30 @@ git push origin v1.0.0
 
 ---
 
+### 🍎 macOS app
+
+Download from the [Releases](https://github.com/pabloreyesg/dicom_anonymizer_batch/releases) page the `.dmg`
+that matches your Mac:
+
+* `NemoDicom-<version>-macos-arm64.dmg` → Apple Silicon (M1, M2, M3, M4…)
+* `NemoDicom-<version>-macos-x86_64.dmg` → Intel Macs
+
+Open the `.dmg` and drag **NemoDicom** into **Applications**. `dicomsorter` is
+bundled inside the app (no extra installation).
+
+**First launch:** the app is not signed with an Apple Developer ID, so macOS
+blocks it the first time. Try to open it once, then go to **System Settings →
+Privacy & Security** and click **Open Anyway** (on older macOS: right-click the
+app → **Open**). Alternatively, in Terminal:
+
+```bash
+xattr -dr com.apple.quarantine /Applications/NemoDicom.app
+```
+
+The build runs automatically on GitHub Actions (`.github/workflows/build-macos.yml`,
+`macos-15` and `macos-15-intel` runners) on every push to `main`, pull request
+and `v*` tag; tags attach both `.dmg` files to the release.
+
 ### ⚠️ Security notes
 
 * Archive extraction (`.zip`, `.7z`, `.tar.*`) validates paths to prevent
@@ -538,6 +562,30 @@ git push origin v1.0.0
 ```
 
 ---
+
+### 🍎 App para macOS
+
+Descarga desde [Releases](https://github.com/pabloreyesg/dicom_anonymizer_batch/releases) el `.dmg`
+que corresponde a tu Mac:
+
+* `NemoDicom-<versión>-macos-arm64.dmg` → Apple Silicon (M1, M2, M3, M4…)
+* `NemoDicom-<versión>-macos-x86_64.dmg` → Mac con procesador Intel
+
+Abre el `.dmg` y arrastra **NemoDicom** a **Aplicaciones**. `dicomsorter` viene
+incluido dentro de la app (sin instalación adicional).
+
+**Primera apertura:** la app no está firmada con un Developer ID de Apple, así
+que macOS la bloquea la primera vez. Intenta abrirla una vez y luego ve a
+**Ajustes del Sistema → Privacidad y seguridad** y pulsa **Abrir igualmente**
+(en macOS antiguos: clic derecho sobre la app → **Abrir**). O desde Terminal:
+
+```bash
+xattr -dr com.apple.quarantine /Applications/NemoDicom.app
+```
+
+El build corre automáticamente en GitHub Actions (`.github/workflows/build-macos.yml`,
+runners `macos-15` y `macos-15-intel`) en cada push a `main`, pull request y
+tag `v*`; con los tags adjunta ambos `.dmg` al release.
 
 ### ⚠️ Notas de seguridad
 
