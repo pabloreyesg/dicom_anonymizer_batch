@@ -1,8 +1,8 @@
 [Desktop Entry]
 Type=Application
-Name=DICOM Anonymizer
+Name=Nemo Dicom
 Comment=Anonimizador DICOM minimo con soporte 4D (fMRI/DWI) y dicomsorter opcional
-Exec=DicomAnonymizer
-Icon=dicomanonymizer
+Exec=NemoDicom
+Icon=nemodicom
 Categories=Science;MedicalSoftware;Utility;
 Terminal=false

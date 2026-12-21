@@ -1,5 +1,6 @@
 """
-DICOM Anonymizer (mínimo) + DICOMSorter opcional  ·  v3.0
+Nemo Dicom · anonimizador DICOM mínimo + DICOMSorter opcional
+(versión: ver APP_VERSION)
 ==========================================================
 
 Cambios clave frente a v2:
@@ -37,6 +38,11 @@ import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
 import pydicom
+import pydicom.errors
+
+# Versión ÚNICA de la app: la usan la interfaz, el log, el README y los workflows
+# de GitHub (que nombran los paquetes con ella). Debe coincidir con el tag vX.Y.Z.
+APP_VERSION = "1.2.0-beta"
 
 # ─────────────────────────────────────────────
 #  Logging: consola + cola para el panel de GUI
@@ -93,23 +99,23 @@ APP_LANGUAGE = load_language()
 
 STRINGS = {
     "es": {
-        "app_title": "DICOM Anonymizer (mínimo)  v3.0",
+        "app_title": f"Nemo Dicom  v{APP_VERSION}",
         "menu_language": "Idioma",
         "lang_name_es": "Español",
         "lang_name_en": "English",
         "menu_help": "Ayuda",
         "menu_about_item": "Acerca de",
         "menu_help_item": "Ayuda",
-        "about_title": "Acerca de DICOM Anonymizer",
+        "about_title": "Acerca de Nemo Dicom",
         "about_body": (
-            "DICOM Anonymizer & Sorter  v3.0\n\n"
+            f"Nemo Dicom  v{APP_VERSION}\n\n"
             "Anonimización mínima y segura de imágenes DICOM, con protección\n"
             "especial para series 4D (fMRI/DWI).\n\n"
             "Repositorio: github.com/pabloreyesg/dicom_anonymizer_batch"
         ),
         "help_title": "Ayuda",
         "help_body": (
-            "Cómo usar DICOM Anonymizer:\n\n"
+            "Cómo usar Nemo Dicom:\n\n"
             "1. Pestaña Principal: selecciona una carpeta o archivo comprimido\n"
             "   de entrada, un directorio de salida y un código de anonimización\n"
             "   (reemplaza Nombre e ID del paciente). Pulsa Procesar.\n\n"
@@ -228,23 +234,23 @@ STRINGS = {
         ),
     },
     "en": {
-        "app_title": "DICOM Anonymizer (minimal)  v3.0",
+        "app_title": f"Nemo Dicom  v{APP_VERSION}",
         "menu_language": "Language",
         "lang_name_es": "Español",
         "lang_name_en": "English",
         "menu_help": "Help",
         "menu_about_item": "About",
         "menu_help_item": "Help",
-        "about_title": "About DICOM Anonymizer",
+        "about_title": "About Nemo Dicom",
         "about_body": (
-            "DICOM Anonymizer & Sorter  v3.0\n\n"
+            f"Nemo Dicom  v{APP_VERSION}\n\n"
             "Minimal, safe anonymization of DICOM images, with special\n"
             "protection for 4D series (fMRI/DWI).\n\n"
             "Repository: github.com/pabloreyesg/dicom_anonymizer_batch"
         ),
         "help_title": "Help",
         "help_body": (
-            "How to use DICOM Anonymizer:\n\n"
+            "How to use Nemo Dicom:\n\n"
             "1. Main tab: pick an input folder or archive, an output\n"
             "   directory, and an anonymization code (replaces the patient's\n"
             "   Name and ID). Click Process.\n\n"
@@ -554,7 +560,16 @@ def _anon_worker(args):
     """
     file_path, input_dir, output_dir, anon_code, extra_keywords = args
     try:
-        ds = pydicom.dcmread(file_path)  # force=False: si no es DICOM, excepción -> skipped
+        ds = pydicom.dcmread(file_path)
+    except pydicom.errors.InvalidDicomError:
+        # DICOM sin preámbulo 'DICM' (frecuente en exportaciones de PACS/CD).
+        # Se fuerza la lectura y solo se acepta si realmente parece un objeto DICOM.
+        try:
+            ds = pydicom.dcmread(file_path, force=True)
+            if "SOPInstanceUID" not in ds and "PatientID" not in ds:
+                return ("skipped", f"{file_path}: no es DICOM")
+        except Exception as e:
+            return ("skipped", f"{file_path}: {e}")
     except Exception as e:
         return ("skipped", f"{file_path}: {e}")
 
@@ -600,6 +615,7 @@ def anonymize_dicom_files(input_dir, output_dir, max_workers, anon_code, progres
     logging.info("Archivos encontrados: %d", total)
 
     counters = {"done": 0, "ok": 0, "errors": 0, "skipped": 0}
+    skipped_examples = []
     if total == 0:
         return counters, total
 
@@ -618,6 +634,8 @@ def anonymize_dicom_files(input_dir, output_dir, max_workers, anon_code, progres
                     counters["skipped"] += 1
                     if msg:
                         logging.debug("Omitido %s", msg)
+                        if len(skipped_examples) < 5:
+                            skipped_examples.append(msg)
                 else:
                     counters["errors"] += 1
                     if msg:
@@ -636,6 +654,9 @@ def anonymize_dicom_files(input_dir, output_dir, max_workers, anon_code, progres
         "Anonimización completada – OK:%d  Errores:%d  Omitidos:%d",
         counters["ok"], counters["errors"], counters["skipped"],
     )
+    if skipped_examples:
+        logging.warning("Archivos omitidos (no DICOM), ejemplos:\n  %s",
+                        "\n  ".join(skipped_examples))
     return counters, total
 
 
@@ -665,6 +686,320 @@ def _is_within(base, target):
     return target == base or target.startswith(base + os.sep)
 
 
+class _UnsafeArchiveError(RuntimeError):
+    """Entrada con ruta absoluta o '..' (zip-slip)."""
+
+
+_ZIP_EXPECTED = {}  # archivo -> nº de archivos útiles (ya validados contra zip-slip)
+
+
+def _skip_member(name):
+    """Basura de macOS/Windows que no debe extraerse."""
+    parts = [p for p in name.split("/") if p]
+    if not parts:
+        return True
+    return ("__MACOSX" in parts or parts[-1].startswith("._")
+            or parts[-1] in (".DS_Store", "Thumbs.db", "desktop.ini"))
+
+
+def _extract_zip_python(archive_path, dest_dir):
+    """
+    Extrae un ZIP miembro a miembro:
+      - soporta Deflate64 si está instalado zipfile-deflate64 (ZIPs grandes de Windows),
+      - normaliza separadores '\\' (ZIPs creados con herramientas de Windows),
+      - descarta __MACOSX, ._*, .DS_Store, Thumbs.db,
+      - rechaza rutas absolutas o con '..'.
+    """
+    import shutil
+    import zipfile
+    with contextlib.suppress(ImportError):
+        import zipfile_deflate64  # noqa: F401  (registra Deflate64 en zipfile)
+
+    with zipfile.ZipFile(archive_path) as zf:
+        members = []
+        for info in zf.infolist():
+            name = info.filename.replace("\\", "/")
+            if info.is_dir() or name.endswith("/") or _skip_member(name):
+                continue
+            out = os.path.join(dest_dir, *[p for p in name.split("/") if p])
+            if name.startswith("/") or not _is_within(dest_dir, out):
+                raise _UnsafeArchiveError(f"Entrada insegura en ZIP: {info.filename}")
+            members.append((info, out))
+        _ZIP_EXPECTED[archive_path] = len(members)
+        for info, out in members:
+            os.makedirs(os.path.dirname(out), exist_ok=True)
+            with zf.open(info) as src, open(out, "wb") as dst:
+                shutil.copyfileobj(src, dst, 1024 * 1024)
+
+
+def _zip_has_central_directory(archive_path):
+    """
+    True si el ZIP termina con su índice ("End of Central Directory", PK\x05\x06).
+    Lanza un error claro si es una parte de un ZIP dividido.
+    """
+    size = os.path.getsize(archive_path)
+    with open(archive_path, "rb") as f:
+        head = f.read(4)
+        f.seek(max(0, size - (65535 + 22 + 20)))
+        tail = f.read()
+    if head == b"PK\x07\x08":
+        raise RuntimeError(
+            f"'{os.path.basename(archive_path)}' es una parte de un ZIP dividido "
+            "(.z01, .z02…). Junta todas las partes en la misma carpeta y descomprime "
+            "con 7-Zip, o pide el estudio en un solo archivo.")
+    return b"PK\x05\x06" in tail
+
+
+def _extract_zip_streaming(archive_path, dest_dir):
+    """
+    Lee un ZIP SIN índice final (típico de PACS/visores web que generan el ZIP
+    "en streaming" y no lo cierran) recorriendo las cabeceras locales en orden,
+    como hacen los gestores de archivos gráficos. Cada archivo se verifica con su
+    CRC32. Devuelve (n_extraidos, nombre_incompleto_o_None).
+    """
+    import mmap
+    import struct
+    import zlib
+
+    LOCAL, DESC = b"PK\x03\x04", b"PK\x07\x08"
+    n_ok, incomplete = 0, None
+    with open(archive_path, "rb") as fh:
+        if os.path.getsize(archive_path) == 0:
+            return 0, os.path.basename(archive_path)
+        mm = mmap.mmap(fh.fileno(), 0, access=mmap.ACCESS_READ)
+        size, pos = len(mm), 0
+        try:
+            while pos + 30 <= size and mm[pos:pos + 4] == LOCAL:
+                (flag, method, _t, _d, crc, csize, usize,
+                 nlen, elen) = struct.unpack("<HHHHIIIHH", mm[pos + 6:pos + 30])
+                if pos + 30 + nlen + elen > size:
+                    incomplete = "(cabecera cortada)"
+                    break
+                raw = mm[pos + 30:pos + 30 + nlen]
+                name = raw.decode("utf-8" if flag & 0x800 else "cp437", "replace")
+                name = name.replace("\\", "/")
+                data = pos + 30 + nlen + elen
+                has_desc = bool(flag & 0x08)
+                if flag & 0x01:
+                    raise RuntimeError(f"ZIP cifrado (con contraseña): {name}")
+                if method not in (0, 8) or (method == 0 and has_desc):
+                    raise RuntimeError(
+                        f"Método de compresión no soportado en ZIP sin índice ({method}).")
+
+                skip = name.endswith("/") or _skip_member(name)
+                out = None
+                if not skip:
+                    out = os.path.join(dest_dir, *[p for p in name.split("/") if p])
+                    if name.startswith("/") or not _is_within(dest_dir, out):
+                        raise _UnsafeArchiveError(f"Entrada insegura en ZIP: {name}")
+                    os.makedirs(os.path.dirname(out), exist_ok=True)
+                dst = open(out + ".part", "wb") if out else None
+                calc_crc, written, cur = 0, 0, data
+                try:
+                    if method == 0:                       # almacenado, tamaño conocido
+                        if data + csize > size:
+                            incomplete = name
+                            break
+                        chunk = mm[data:data + csize]
+                        calc_crc = zlib.crc32(chunk)
+                        written = len(chunk)
+                        if dst:
+                            dst.write(chunk)
+                        cur = data + csize
+                    else:                                 # deflate
+                        dec = zlib.decompressobj(-15)
+                        limit = size if has_desc else min(size, data + csize)
+                        while not dec.eof and cur < limit:
+                            chunk = mm[cur:min(cur + (1 << 20), limit)]
+                            outb = dec.decompress(chunk)
+                            cur += len(chunk) - len(dec.unused_data)
+                            calc_crc = zlib.crc32(outb, calc_crc)
+                            written += len(outb)
+                            if dst:
+                                dst.write(outb)
+                        if not dec.eof:
+                            incomplete = name
+                            break
+                    if has_desc:
+                        if mm[cur:cur + 4] == DESC:
+                            cur += 4
+                        if cur + 12 > size:
+                            incomplete = name
+                            break
+                        crc = struct.unpack("<I", mm[cur:cur + 4])[0]
+                        csz4, usz4 = struct.unpack("<II", mm[cur + 4:cur + 12])
+                        if csz4 == cur - data or usz4 == written:
+                            cur += 12
+                        else:                             # descriptor ZIP64 (8 bytes)
+                            cur += 20
+                    if calc_crc != crc:
+                        raise RuntimeError(f"CRC incorrecto (archivo dañado) en: {name}")
+                finally:
+                    if dst:
+                        dst.close()
+                        if incomplete == name:
+                            os.remove(out + ".part")
+                if out:
+                    os.replace(out + ".part", out)
+                    n_ok += 1
+                pos = cur
+            else:
+                if pos < size and mm[pos:pos + 4] == LOCAL:
+                    incomplete = "(cabecera cortada)"
+        finally:
+            mm.close()
+    return n_ok, incomplete
+
+
+def _extract_zip_without_index(archive_path, dest_dir):
+    """Política para ZIP sin índice: tolera SOLO que falte el DICOMDIR final."""
+    base = os.path.basename(archive_path)
+    logging.warning("'%s' no tiene índice final (ZIP generado en streaming y no cerrado); "
+                    "leyendo archivo por archivo…", base)
+    import zlib
+    try:
+        n_ok, incomplete = _extract_zip_streaming(archive_path, dest_dir)
+    except zlib.error as e:
+        raise RuntimeError(f"El ZIP '{base}' está DAÑADO (datos comprimidos corruptos: {e}).\n"
+                           "Vuelve a descargarlo o a copiarlo desde el origen.")
+    if incomplete is None:
+        logging.info("ZIP sin índice leído completo: %d archivos verificados (CRC).", n_ok)
+        return
+    if os.path.basename(incomplete).upper() == "DICOMDIR" and n_ok > 0:
+        logging.warning(
+            "'%s': %d archivos completos y verificados; solo falta el DICOMDIR "
+            "(índice del CD, no contiene imágenes). Se continúa.", base, n_ok)
+        return
+    raise RuntimeError(
+        f"El ZIP '{base}' está INCOMPLETO: se cortó en '{incomplete}' "
+        f"({n_ok} archivos completos antes del corte).\n"
+        "Vuelve a descargarlo o a copiarlo desde el origen (PACS/CD/correo).\n"
+        "No se procesa para no generar un estudio anonimizado al que le falten imágenes.")
+
+
+def _find_7z():
+    import shutil
+    exe = shutil.which("7z") or shutil.which("7za") or shutil.which("7zz")
+    if exe:
+        return exe
+    for base in (os.environ.get("ProgramFiles"), os.environ.get("ProgramFiles(x86)")):
+        if base:
+            cand = os.path.join(base, "7-Zip", "7z.exe")
+            if os.path.isfile(cand):
+                return cand
+    return None
+
+
+def _extract_with_7z_cli(archive_path, dest_dir):
+    """Respaldo con el binario 7z (Deflate64, AES, etc.)."""
+    import shutil
+    exe = _find_7z()
+    if not exe:
+        raise RuntimeError(
+            f"'{os.path.basename(archive_path)}' usa un método de compresión no soportado "
+            "(probablemente Deflate64, típico de ZIPs grandes creados en Windows).\n"
+            "Instala 7-Zip (Linux: sudo apt install p7zip-full · Windows: https://7-zip.org) "
+            "o vuelve a comprimir el estudio con 7-Zip.")
+    lst = subprocess.run([exe, "l", "-slt", "-ba", archive_path],
+                         capture_output=True, text=True)
+    for line in lst.stdout.splitlines():
+        if line.startswith("Path = "):
+            member = line[7:].replace("\\", "/")
+            if (member.startswith("/") or os.path.isabs(member)
+                    or not _is_within(dest_dir, os.path.join(dest_dir, member))):
+                raise _UnsafeArchiveError(f"Entrada insegura en ZIP: {member}")
+    res = subprocess.run([exe, "x", "-y", "-p", f"-o{dest_dir}", archive_path],
+                         capture_output=True, text=True)
+    if res.returncode != 0:
+        raise RuntimeError(f"7z no pudo extraer '{os.path.basename(archive_path)}':\n"
+                           f"{(res.stderr or res.stdout).strip()[-500:]}")
+    _clean_junk(dest_dir)
+
+
+def _clean_junk(dest_dir):
+    import shutil
+    for root, dirs, files in os.walk(dest_dir):
+        if "__MACOSX" in dirs:
+            shutil.rmtree(os.path.join(root, "__MACOSX"), ignore_errors=True)
+            dirs.remove("__MACOSX")
+        for f in files:
+            if _skip_member(f):
+                with contextlib.suppress(OSError):
+                    os.remove(os.path.join(root, f))
+
+
+_WIN_SHELL_UNZIP_PS = r"""
+$ErrorActionPreference = 'Stop'
+$sh  = New-Object -ComObject Shell.Application
+$src = $sh.NameSpace($env:DA_ZIP)
+$dst = $sh.NameSpace($env:DA_DEST)
+if ($null -eq $src) { throw "Windows no pudo abrir el ZIP: $env:DA_ZIP" }
+if ($null -eq $dst) { throw "Carpeta de destino no válida: $env:DA_DEST" }
+# 0x4 sin progreso | 0x10 sí a todo | 0x200 sin confirmar carpetas | 0x400 sin diálogos de error
+$dst.CopyHere($src.Items(), 0x614)
+"""
+
+
+def _extract_with_windows_shell(archive_path, dest_dir, expected_files, timeout=6 * 3600):
+    """
+    Respaldo SOLO para Windows: usa el motor ZIP del Explorador (zipfldr),
+    que viene con el sistema y sí soporta Deflate64. Se invoca vía PowerShell/COM.
+    Las rutas ya fueron validadas contra zip-slip al leer el índice del ZIP.
+    CopyHere puede volver antes de terminar, así que se espera a que aparezcan
+    todos los archivos esperados (o a que el conteo deje de crecer).
+    """
+    import time
+
+    def count():
+        return sum(len(fs) for _, _, fs in os.walk(dest_dir))
+
+    env = dict(os.environ, DA_ZIP=os.path.abspath(archive_path),
+               DA_DEST=os.path.abspath(dest_dir))
+    res = subprocess.run(
+        ["powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+         "-Command", _WIN_SHELL_UNZIP_PS],
+        capture_output=True, text=True, env=env,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    if res.returncode != 0:
+        raise RuntimeError("El descompresor de Windows falló:\n"
+                           f"{(res.stderr or res.stdout).strip()[-500:]}")
+
+    start = last_change = time.monotonic()
+    last = -1
+    while True:
+        _clean_junk(dest_dir)
+        n = count()
+        if n >= expected_files:
+            break
+        now = time.monotonic()
+        if n != last:
+            last, last_change = n, now
+        elif now - last_change > 60 or now - start > timeout:
+            raise RuntimeError(
+                f"El descompresor de Windows extrajo {n} de {expected_files} archivos de "
+                f"'{os.path.basename(archive_path)}'. Instala 7-Zip (https://7-zip.org) "
+                "o vuelve a comprimir el estudio.")
+        time.sleep(1)
+    logging.info("Extraídos %d archivos con el descompresor de Windows.", n)
+
+
+def extract_nested_archives(root_dir, max_depth=3):
+    """Descomprime ZIP/TAR/7z anidados (p. ej. un .zip por serie dentro del .zip del sujeto)."""
+    for _ in range(max_depth):
+        found = [os.path.join(r, f) for r, _, fs in os.walk(root_dir) for f in fs
+                 if is_archive(os.path.join(r, f))]
+        if not found:
+            return
+        for arch in found:
+            target = os.path.join(os.path.dirname(arch), archive_basename(arch))
+            if os.path.exists(target):
+                target += "_extraido"
+            os.makedirs(target, exist_ok=True)
+            logging.info("Descomprimiendo anidado: %s", os.path.relpath(arch, root_dir))
+            extract_archive(arch, target)
+            os.remove(arch)
+
+
 def extract_archive(archive_path, dest_dir):
     """
     Descomprime de forma segura (rechaza rutas absolutas o con '..').
@@ -676,17 +1011,29 @@ def extract_archive(archive_path, dest_dir):
     low = archive_path.lower()
 
     if low.endswith(".zip"):
-        with zipfile.ZipFile(archive_path) as zf:
-            for member in zf.namelist():
-                out = os.path.join(dest_dir, member)
-                if not _is_within(dest_dir, out):
-                    raise RuntimeError(f"Entrada insegura en ZIP: {member}")
-            zf.extractall(dest_dir)
+        if not _zip_has_central_directory(archive_path):
+            _extract_zip_without_index(archive_path, dest_dir)
+            return
+        try:
+            _extract_zip_python(archive_path, dest_dir)
+        except _UnsafeArchiveError:
+            raise
+        except (NotImplementedError, RuntimeError, zipfile.BadZipFile) as e:
+            # Deflate64 (Windows, ZIPs >2 GB) sin zipfile-deflate64, AES, etc.
+            if _find_7z():
+                logging.warning("zipfile no pudo extraer (%s); probando con 7z…", e)
+                _extract_with_7z_cli(archive_path, dest_dir)
+            elif sys.platform == "win32" and archive_path in _ZIP_EXPECTED:
+                logging.warning("zipfile no pudo extraer (%s); usando el descompresor "
+                                "de ZIP integrado en Windows…", e)
+                _extract_with_windows_shell(archive_path, dest_dir,
+                                            _ZIP_EXPECTED[archive_path])
+            else:
+                _extract_with_7z_cli(archive_path, dest_dir)  # lanza el mensaje de ayuda
     elif low.endswith(".7z"):
         try:
             import py7zr
         except ImportError:
-            import sys
             raise RuntimeError(
                 "Falta la librería py7zr para archivos .7z.\n"
                 f"Instálala en ESTE Python:\n    {sys.executable} -m pip install py7zr")
@@ -723,7 +1070,8 @@ def _resolved_input_root(extract_dir):
     Si el comprimido tenía una única carpeta raíz, usarla como entrada
     (rutas relativas más limpias). Si no, usar el propio directorio de extracción.
     """
-    entries = [e for e in os.listdir(extract_dir) if not e.startswith(".")]
+    entries = [e for e in os.listdir(extract_dir)
+               if not e.startswith(".") and e != "__MACOSX"]
     if len(entries) == 1:
         only = os.path.join(extract_dir, entries[0])
         if os.path.isdir(only):
@@ -777,6 +1125,7 @@ def anonymize_subject(source, output_dir, max_workers, anon_code, run_sorter,
             extract_dir = stack.enter_context(
                 tempfile.TemporaryDirectory(prefix="dicom_extract_"))
             extract_archive(source, extract_dir)
+            extract_nested_archives(extract_dir)
             input_dir = _resolved_input_root(extract_dir)
         else:
             input_dir = source
@@ -1468,7 +1817,7 @@ def main():
         import sys
         logging.info("Python en uso: %s", sys.executable)
         logging.info("Versión: %s", sys.version.split()[0])
-        for lib in ("pydicom", "py7zr"):
+        for lib in ("pydicom", "py7zr", "zipfile_deflate64"):
             try:
                 mod = __import__(lib)
                 ver = getattr(mod, "__version__", "?")
@@ -1493,7 +1842,7 @@ def main():
     )
 
     root.after(200, poll_log_queue, log_text, root)
-    logging.info("DICOM Anonymizer v3.0 iniciado – %s", datetime.now().strftime("%Y-%m-%d %H:%M"))
+    logging.info("Nemo Dicom v%s iniciado – %s", APP_VERSION, datetime.now().strftime("%Y-%m-%d %H:%M"))
     root.mainloop()
 
 

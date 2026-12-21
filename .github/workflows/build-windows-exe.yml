@@ -2,8 +2,11 @@ name: Build Windows EXE
 
 on:
   push:
+    branches:
+      - main
     tags:
       - "v*"
+  pull_request:
   workflow_dispatch: {}
 
 permissions:
@@ -15,6 +18,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Leer versión (APP_VERSION) y validar contra el tag
+        shell: bash
+        run: |
+          VERSION=$(sed -n 's/^APP_VERSION = "\(.*\)"/\1/p' anonymizerbatch.py)
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          if [[ "$GITHUB_REF" == refs/tags/* && "$GITHUB_REF_NAME" != "v$VERSION" ]]; then
+            echo "::error::El tag $GITHUB_REF_NAME no coincide con APP_VERSION=$VERSION"; exit 1
+          fi
+
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -24,18 +36,22 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements-build.txt
 
+      - name: Pruebas (extracción de ZIP y anonimización)
+        run: python -m unittest discover -s tests -v
+
       - name: Compilar con PyInstaller
         run: |
-          pyinstaller --onefile --windowed --name DicomAnonymizer anonymizerbatch.py
+          pyinstaller --onefile --windowed --name NemoDicom-${{ env.VERSION }}-windows-x64 anonymizerbatch.py
 
       - name: Subir artefacto
         uses: actions/upload-artifact@v4
         with:
-          name: DicomAnonymizer-windows-exe
-          path: dist/DicomAnonymizer.exe
+          name: NemoDicom-windows-exe
+          path: dist/NemoDicom-${{ env.VERSION }}-windows-x64.exe
 
       - name: Adjuntar a release
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
-          files: dist/DicomAnonymizer.exe
+          files: dist/NemoDicom-${{ env.VERSION }}-windows-x64.exe
+          prerelease: ${{ contains(env.VERSION, '-') }}

@@ -1,4 +1,6 @@
-# DICOM Anonymizer & Sorter v3.0
+# Nemo Dicom
+
+**Version / Versión: 1.2.0-beta** · ⚠️ Beta
 
 **[English](#english) · [Español](#español)**
 
@@ -133,7 +135,7 @@ default, and it avoids fragmenting 4D series).
 
 The AppImage packages **two independent binaries** built with PyInstaller
 (each with its own embedded Python and its own pydicom version, no
-conflict): `DicomAnonymizer` (pydicom 3.x) and `dicomsorter` (pydicom 2.4.5).
+conflict): `NemoDicom` (pydicom 3.x) and `dicomsorter` (pydicom 2.4.5).
 The result is a single `.AppImage` file that requires no Python, pip, or any
 system package on the target machine — not even for the "Run dicomsorter"
 option.
@@ -141,10 +143,10 @@ option.
 #### Option A — Local build
 
 ```bash
-# 1) Build DicomAnonymizer (environment with pydicom 3.x)
+# 1) Build NemoDicom (environment with pydicom 3.x)
 python3 -m venv venv
 venv/bin/pip install -r requirements.txt pyinstaller
-venv/bin/pyinstaller --onefile --name DicomAnonymizer \
+venv/bin/pyinstaller --onefile --name NemoDicom \
   --distpath dist-main --workpath /tmp/build-main --specpath /tmp/build-main \
   anonymizerbatch.py
 
@@ -157,32 +159,33 @@ venv-dicomsorter/bin/pyinstaller --onefile --name dicomsorter \
 
 # 3) Assemble the AppDir
 mkdir -p AppDir/usr/bin AppDir/usr/share/applications AppDir/usr/share/icons/hicolor/256x256/apps
-cp dist-main/DicomAnonymizer dist-dicomsorter/dicomsorter AppDir/usr/bin/
+cp dist-main/NemoDicom dist-dicomsorter/dicomsorter AppDir/usr/bin/
 chmod +x AppDir/usr/bin/*
 cp packaging/AppRun AppDir/AppRun && chmod +x AppDir/AppRun
-cp packaging/dicomanonymizer.desktop AppDir/dicomanonymizer.desktop
-cp packaging/dicomanonymizer.desktop AppDir/usr/share/applications/
+cp packaging/nemodicom.desktop AppDir/nemodicom.desktop
+cp packaging/nemodicom.desktop AppDir/usr/share/applications/
 
 # icon (requires ImageMagick: sudo apt install imagemagick)
 convert -size 256x256 xc:"#1e3a5f" -fill white -gravity center \
   -pointsize 100 -font DejaVu-Sans-Bold -annotate +0-20 "Dx" \
-  -fill "#4fc3f7" -pointsize 24 -annotate +0+60 "ANONYMIZER" \
-  AppDir/dicomanonymizer.png
-cp AppDir/dicomanonymizer.png AppDir/usr/share/icons/hicolor/256x256/apps/
+  -fill "#4fc3f7" -pointsize 24 -annotate +0+60 "NEMO DICOM" \
+  AppDir/nemodicom.png
+cp AppDir/nemodicom.png AppDir/usr/share/icons/hicolor/256x256/apps/
 
 # 4) Package
 wget -q -O /tmp/appimagetool.AppImage \
   https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
 chmod +x /tmp/appimagetool.AppImage
-ARCH=x86_64 /tmp/appimagetool.AppImage AppDir DicomAnonymizer-x86_64.AppImage
+VERSION=$(sed -n 's/^APP_VERSION = "\(.*\)"/\1/p' anonymizerbatch.py)
+ARCH=x86_64 VERSION=$VERSION /tmp/appimagetool.AppImage AppDir NemoDicom-$VERSION-x86_64.AppImage
 ```
 
-Result: `DicomAnonymizer-x86_64.AppImage`. To distribute it, the end user
+Result: `NemoDicom-<version>-x86_64.AppImage` (e.g. `NemoDicom-1.2.0-beta-x86_64.AppImage`). To distribute it, the end user
 just needs:
 
 ```bash
-chmod +x DicomAnonymizer-x86_64.AppImage
-./DicomAnonymizer-x86_64.AppImage
+chmod +x NemoDicom-1.2.0-beta-x86_64.AppImage
+./NemoDicom-1.2.0-beta-x86_64.AppImage
 ```
 
 #### Option B — Automated build on GitHub Actions
@@ -196,7 +199,7 @@ all of the above on an `ubuntu-22.04` runner whenever:
 ```bash
 gh workflow run build-linux-appimage.yml
 gh run list --workflow=build-linux-appimage.yml --limit 1
-gh run download <run-id> -n DicomAnonymizer-linux-appimage
+gh run download <run-id> -n NemoDicom-linux-appimage
 ```
 
 ---
@@ -220,10 +223,10 @@ venv\Scripts\activate
 
 pip install -r requirements-build.txt
 
-pyinstaller --onefile --windowed --name DicomAnonymizer anonymizerbatch.py
+pyinstaller --onefile --windowed --name NemoDicom anonymizerbatch.py
 ```
 
-The executable lands in `dist\DicomAnonymizer.exe`. It's self-contained: no
+The executable lands in `dist\NemoDicom.exe` (the CI names it `NemoDicom-<version>-windows-x64.exe`). It's self-contained: no
 Python install needed on the target machine.
 
 Useful flags:
@@ -237,7 +240,7 @@ Useful flags:
 This repo includes `.github/workflows/build-windows-exe.yml`, which compiles
 the `.exe` on a `windows-latest` runner whenever:
 
-* a `v*` tag is pushed (e.g. `v1.0.0`) → it also attaches the `.exe` to a
+* a `v*` tag is pushed (e.g. `v1.2.0-beta`, which must match `APP_VERSION`) → it also attaches the `.exe` to a
   GitHub Release automatically, or
 * it's triggered manually from the repo's **Actions** tab
   (`workflow_dispatch`).
@@ -248,7 +251,7 @@ To trigger it manually:
 gh workflow run build-windows-exe.yml
 # wait for it to finish, then download the artifact:
 gh run list --workflow=build-windows-exe.yml --limit 1
-gh run download <run-id> -n DicomAnonymizer-windows-exe
+gh run download <run-id> -n NemoDicom-windows-exe
 ```
 
 Or just create and push a tag to publish a release with the `.exe` attached:
@@ -409,7 +412,7 @@ por defecto y evita fragmentar series 4D).
 
 El AppImage empaqueta **dos binarios independientes** generados con PyInstaller
 (cada uno con su propio Python y su propia versión de pydicom embebida, sin
-conflicto): `DicomAnonymizer` (pydicom 3.x) y `dicomsorter` (pydicom 2.4.5).
+conflicto): `NemoDicom` (pydicom 3.x) y `dicomsorter` (pydicom 2.4.5).
 El resultado es un único archivo `.AppImage` que no requiere Python, pip ni
 ningún paquete del sistema en la máquina destino — ni siquiera para usar la
 opción "Ejecutar dicomsorter".
@@ -417,10 +420,10 @@ opción "Ejecutar dicomsorter".
 #### Opción A — Build local
 
 ```bash
-# 1) Compilar DicomAnonymizer (entorno con pydicom 3.x)
+# 1) Compilar NemoDicom (entorno con pydicom 3.x)
 python3 -m venv venv
 venv/bin/pip install -r requirements.txt pyinstaller
-venv/bin/pyinstaller --onefile --name DicomAnonymizer \
+venv/bin/pyinstaller --onefile --name NemoDicom \
   --distpath dist-main --workpath /tmp/build-main --specpath /tmp/build-main \
   anonymizerbatch.py
 
@@ -433,32 +436,33 @@ venv-dicomsorter/bin/pyinstaller --onefile --name dicomsorter \
 
 # 3) Armar el AppDir
 mkdir -p AppDir/usr/bin AppDir/usr/share/applications AppDir/usr/share/icons/hicolor/256x256/apps
-cp dist-main/DicomAnonymizer dist-dicomsorter/dicomsorter AppDir/usr/bin/
+cp dist-main/NemoDicom dist-dicomsorter/dicomsorter AppDir/usr/bin/
 chmod +x AppDir/usr/bin/*
 cp packaging/AppRun AppDir/AppRun && chmod +x AppDir/AppRun
-cp packaging/dicomanonymizer.desktop AppDir/dicomanonymizer.desktop
-cp packaging/dicomanonymizer.desktop AppDir/usr/share/applications/
+cp packaging/nemodicom.desktop AppDir/nemodicom.desktop
+cp packaging/nemodicom.desktop AppDir/usr/share/applications/
 
 # icono (requiere ImageMagick: sudo apt install imagemagick)
 convert -size 256x256 xc:"#1e3a5f" -fill white -gravity center \
   -pointsize 100 -font DejaVu-Sans-Bold -annotate +0-20 "Dx" \
-  -fill "#4fc3f7" -pointsize 24 -annotate +0+60 "ANONYMIZER" \
-  AppDir/dicomanonymizer.png
-cp AppDir/dicomanonymizer.png AppDir/usr/share/icons/hicolor/256x256/apps/
+  -fill "#4fc3f7" -pointsize 24 -annotate +0+60 "NEMO DICOM" \
+  AppDir/nemodicom.png
+cp AppDir/nemodicom.png AppDir/usr/share/icons/hicolor/256x256/apps/
 
 # 4) Empaquetar
 wget -q -O /tmp/appimagetool.AppImage \
   https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
 chmod +x /tmp/appimagetool.AppImage
-ARCH=x86_64 /tmp/appimagetool.AppImage AppDir DicomAnonymizer-x86_64.AppImage
+VERSION=$(sed -n 's/^APP_VERSION = "\(.*\)"/\1/p' anonymizerbatch.py)
+ARCH=x86_64 VERSION=$VERSION /tmp/appimagetool.AppImage AppDir NemoDicom-$VERSION-x86_64.AppImage
 ```
 
-Resultado: `DicomAnonymizer-x86_64.AppImage`. Para distribuirlo, el usuario
+Resultado: `NemoDicom-<versión>-x86_64.AppImage` (p. ej. `NemoDicom-1.2.0-beta-x86_64.AppImage`). Para distribuirlo, el usuario
 final solo necesita:
 
 ```bash
-chmod +x DicomAnonymizer-x86_64.AppImage
-./DicomAnonymizer-x86_64.AppImage
+chmod +x NemoDicom-1.2.0-beta-x86_64.AppImage
+./NemoDicom-1.2.0-beta-x86_64.AppImage
 ```
 
 #### Opción B — Build automático en GitHub Actions
@@ -472,7 +476,7 @@ lo anterior en un runner `ubuntu-22.04` cada vez que:
 ```bash
 gh workflow run build-linux-appimage.yml
 gh run list --workflow=build-linux-appimage.yml --limit 1
-gh run download <run-id> -n DicomAnonymizer-linux-appimage
+gh run download <run-id> -n NemoDicom-linux-appimage
 ```
 
 ---
@@ -496,10 +500,10 @@ venv\Scripts\activate
 
 pip install -r requirements-build.txt
 
-pyinstaller --onefile --windowed --name DicomAnonymizer anonymizerbatch.py
+pyinstaller --onefile --windowed --name NemoDicom anonymizerbatch.py
 ```
 
-El ejecutable queda en `dist\DicomAnonymizer.exe`. Es autocontenido: no requiere
+El ejecutable queda en `dist\NemoDicom.exe` (en CI se nombra `NemoDicom-<versión>-windows-x64.exe`). Es autocontenido: no requiere
 Python instalado en la máquina destino.
 
 Flags útiles:
@@ -513,7 +517,7 @@ Flags útiles:
 Este repo incluye `.github/workflows/build-windows-exe.yml`, que compila el
 `.exe` en un runner `windows-latest` cada vez que:
 
-* se hace push de un tag `v*` (ej. `v1.0.0`) → además adjunta el `.exe` a un
+* se hace push de un tag `v*` (ej. `v1.2.0-beta`, que debe coincidir con `APP_VERSION`) → además adjunta el `.exe` a un
   GitHub Release automáticamente, o
 * se dispara manualmente desde la pestaña **Actions** del repo (`workflow_dispatch`).
 
@@ -523,7 +527,7 @@ Para generarlo manualmente:
 gh workflow run build-windows-exe.yml
 # espera a que termine y descarga el artefacto:
 gh run list --workflow=build-windows-exe.yml --limit 1
-gh run download <run-id> -n DicomAnonymizer-windows-exe
+gh run download <run-id> -n NemoDicom-windows-exe
 ```
 
 O simplemente crea un tag y súbelo para publicar un release con el `.exe` adjunto:
